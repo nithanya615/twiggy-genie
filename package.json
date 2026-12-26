@@ -23,5 +23,8 @@
     "eval:local": "node scripts/local-evaluation.mjs --mode=eval",
     "smoke:web": "node scripts/smoke-web.mjs",
     "typecheck": "npm run typecheck -w @twiggy/shared && npm run typecheck -w @twiggy/server && npm run typecheck -w @twiggy/web"
+  },
+  "dependencies": {
+    "next": "^15.2.6"
   }
 }
