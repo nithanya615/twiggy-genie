@@ -1,0 +1,243 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/sqlite-client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String              @id @default(cuid())
+  email         String              @unique
+  passwordHash  String
+  name          String
+  city          String
+  address       String
+  lat           Float
+  lng           Float
+  diet          String              @default("veg")
+  allergens     String              @default("[]")
+  defaultBudget Int                 @default(500)
+  role          String              @default("USER")
+  createdAt     DateTime            @default(now())
+
+  chatThreads   ChatThread[]
+  tokens        Token[]
+  cart          Cart?
+  confirmations OrderConfirmation[]
+  orders        Order[]
+  favorites     FavoriteDish[]
+  tickets       SupportTicket[]
+  oauthCodes    OAuthAuthCode[]
+
+  @@index([city])
+  @@index([role])
+}
+
+model ChatThread {
+  id           String   @id @default(cuid())
+  userId       String
+  title        String
+  messagesJson String   @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+}
+
+model Token {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Restaurant {
+  id          String  @id
+  name        String
+  city        String
+  cuisine     String
+  description String
+  lat         Float
+  lng         Float
+  rating      Float
+  openHours   String
+  isOpen      Boolean @default(true)
+  priceBand   String
+
+  dishes Dish[]
+  carts  Cart[]
+  orders Order[]
+
+  @@index([city, isOpen])
+  @@index([cuisine])
+}
+
+model Dish {
+  id           String  @id
+  restaurantId String
+  name         String
+  vegType      String
+  jainFriendly Boolean @default(false)
+  spiceLevel   String
+  allergens    String  @default("[]")
+  price        Float
+  prepMinutes  Int
+  rating       Float
+
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  favorites  FavoriteDish[]
+
+  @@index([restaurantId])
+  @@index([vegType, jainFriendly])
+  @@index([price])
+}
+
+model Cart {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  restaurantId String?
+  updatedAt    DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
+  items      CartItem[]
+}
+
+model CartItem {
+  id       String @id @default(cuid())
+  cartId   String
+  dishId   String
+  quantity Int
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, dishId])
+  @@index([cartId])
+}
+
+model OrderConfirmation {
+  id                       String    @id @default(cuid())
+  userId                   String
+  cartHash                 String
+  totalAmount              Float
+  requiresHighValueConfirm Boolean   @default(false)
+  expiresAt                DateTime
+  usedAt                   DateTime?
+  createdAt                DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([cartHash])
+}
+
+model Order {
+  id             String   @id @default(cuid())
+  userId         String
+  restaurantId   String
+  itemsJson      String
+  totalAmount    Float
+  status         String   @default("PLACED")
+  etaMinutes     Int
+  manualOverride Boolean  @default(false)
+  source         String   @default("MANUAL")
+  paymentMethod  String   @default("UPI")
+  paymentStatus  String   @default("PAID")
+  transactionId  String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  events     OrderEvent[]
+  tickets    SupportTicket[]
+
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+}
+
+model OrderEvent {
+  id           String   @id @default(cuid())
+  orderId      String
+  status       String
+  message      String
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+model SupportTicket {
+  id            String   @id @default(cuid())
+  orderId       String
+  userId        String
+  message       String
+  status        String   @default("OPEN")
+  adminResponse String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([orderId])
+}
+
+model FavoriteDish {
+  userId    String
+  dishId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@id([userId, dishId])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model OAuthClient {
+  clientId                String   @id
+  clientName              String
+  redirectUrisJson        String
+  grantTypesJson          String
+  tokenEndpointAuthMethod String   @default("none")
+  createdAt               DateTime @default(now())
+}
+
+model OAuthAuthCode {
+  codeHash            String    @id
+  userId              String
+  clientId            String
+  redirectUri         String
+  codeChallenge       String
+  codeChallengeMethod String
+  scope               String    @default("mcp")
+  expiresAt           DateTime
+  usedAt              DateTime?
+  createdAt           DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
