@@ -1,48 +1,33 @@
+
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { prisma, disconnectPrisma } from '../src/db.js';
 
-interface SeedRestaurant {
-  id: string;
-  name: string;
-  city: string;
-  cuisine: string;
-  description: string;
-  lat: number;
-  lng: number;
-  rating: number;
-  openHours: string;
-  isOpen: boolean;
-  priceBand: string;
-}
+const dataDir = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../data/twiggy_genie_v1',
+);
 
-interface SeedDish {
-  id: string;
-  restaurantId: string;
-  name: string;
-  vegType: string;
-  jainFriendly: boolean;
-  spiceLevel: string;
-  allergens: string;
-  price: number;
-  prepMinutes: number;
-  rating: number;
-}
-
-export async function seedCatalog(): Promise<{ restaurants: number; dishes: number }> {
-  const dataDir = resolve(import.meta.dirname, '..', '..', '..', 'data', 'twiggy_genie_v1');
+async function seedCatalog() {
   const restaurants = JSON.parse(
     readFileSync(resolve(dataDir, 'restaurants.json'), 'utf8'),
-  ) as SeedRestaurant[];
-  const dishes = JSON.parse(readFileSync(resolve(dataDir, 'dishes.json'), 'utf8')) as SeedDish[];
+  );
 
-  // Upsert restaurants in batches
-  const restBatch = 30;
-  for (let i = 0; i < restaurants.length; i += restBatch) {
-    const slice = restaurants.slice(i, i + restBatch);
+  const dishes = JSON.parse(
+    readFileSync(resolve(dataDir, 'dishes.json'), 'utf8'),
+  );
+
+  console.log(`[seed] Found ${restaurants.length} restaurants.`);
+  console.log(`[seed] Found ${dishes.length} dishes.`);
+
+  // Import restaurants
+  for (let i = 0; i < restaurants.length; i += 30) {
+    const batch = restaurants.slice(i, i + 30);
+
     await prisma.$transaction(
-      slice.map((r) =>
+      batch.map((r: any) =>
         prisma.restaurant.upsert({
           where: { id: r.id },
           update: {
@@ -53,60 +38,76 @@ export async function seedCatalog(): Promise<{ restaurants: number; dishes: numb
             lat: r.lat,
             lng: r.lng,
             rating: r.rating,
-            openHours: r.openHours,
-            isOpen: r.isOpen,
-            priceBand: r.priceBand,
+            openHours: r.open_hours,
+            isOpen: r.is_open,
+            priceBand: String(r.price_band),
           },
-          create: r,
+          create: {
+            id: r.id,
+            name: r.name,
+            city: r.city,
+            cuisine: r.cuisine,
+            description: r.description,
+            lat: r.lat,
+            lng: r.lng,
+            rating: r.rating,
+            openHours: r.open_hours,
+            isOpen: r.is_open,
+            priceBand: String(r.price_band),
+          },
         }),
       ),
     );
+
+    console.log(`[seed] Restaurants: ${Math.min(i + 30, restaurants.length)}/${restaurants.length}`);
   }
 
-  // Upsert dishes in chunks for speed & idempotency across SQLite + PostgreSQL
-  const existingCount = await prisma.dish.count();
-  if (existingCount === dishes.length) {
-    return { restaurants: restaurants.length, dishes: existingCount };
-  }
+  // Import dishes
+  for (let i = 0; i < dishes.length; i += 100) {
+    const batch = dishes.slice(i, i + 100);
 
-  const dishBatch = 100;
-  for (let i = 0; i < dishes.length; i += dishBatch) {
-    const slice = dishes.slice(i, i + dishBatch);
     await prisma.$transaction(
-      slice.map((d) =>
+      batch.map((d: any) =>
         prisma.dish.upsert({
           where: { id: d.id },
           update: {
-            restaurantId: d.restaurantId,
+            restaurantId: d.restaurant_id,
             name: d.name,
-            vegType: d.vegType,
-            jainFriendly: d.jainFriendly,
-            spiceLevel: d.spiceLevel,
-            allergens: d.allergens,
+            vegType: d.veg_type,
+            jainFriendly: d.jain_friendly,
+            spiceLevel: String(d.spice_level),
+            allergens: JSON.stringify(d.allergens ?? []),
             price: d.price,
-            prepMinutes: d.prepMinutes,
+            prepMinutes: d.prep_minutes,
             rating: d.rating,
           },
-          create: d,
+          create: {
+            id: d.id,
+            restaurantId: d.restaurant_id,
+            name: d.name,
+            vegType: d.veg_type,
+            jainFriendly: d.jain_friendly,
+            spiceLevel: String(d.spice_level),
+            allergens: JSON.stringify(d.allergens ?? []),
+            price: d.price,
+            prepMinutes: d.prep_minutes,
+            rating: d.rating,
+          },
         }),
       ),
     );
+
+    console.log(`[seed] Dishes: ${Math.min(i + 100, dishes.length)}/${dishes.length}`);
   }
 
-  return { restaurants: restaurants.length, dishes: dishes.length };
+  console.log('[seed] Import completed successfully!');
 }
 
-const isDirectRun =
-  process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
-
-if (isDirectRun) {
-  seedCatalog()
-    .then((res) => {
-      console.log(`[seed] Upserted ${res.restaurants} restaurants and ${res.dishes} dishes.`);
-    })
-    .catch((err) => {
-      console.error('[seed] Failed:', err);
-      process.exit(1);
-    })
-    .finally(() => disconnectPrisma());
-}
+seedCatalog()
+  .catch((error) => {
+    console.error('[seed] Import failed:', error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await disconnectPrisma();
+  });
